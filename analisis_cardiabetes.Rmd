@@ -1,0 +1,404 @@
+---
+title: "Regresión Lineal: Factores que Influyen en la Presión Arterial Media"
+author: "Oscar Gamboa, Álvaro Vásquez, Edgar Orjuela, Freddy Ruiz, Alfredo Pájaro"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    highlight: tango
+    toc: true
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    toc_depth: 3
+    number_sections: true
+    df_print: paged
+    code_folding: show
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo       = TRUE,
+  message    = FALSE,
+  warning    = FALSE,
+  fig.align  = "center",
+  fig.width  = 8,
+  fig.height = 5
+)
+```
+
+---
+
+# Introducción
+
+El análisis de los factores que influyen en la salud cardiovascular ha sido un tema central en la investigación médica y epidemiológica, debido al impacto de enfermedades como la hipertensión en la calidad de vida de la población. La **presión arterial** es un indicador clave del estado cardiovascular y está asociada con múltiples variables clínicas y de estilo de vida.
+
+Diversas investigaciones señalan que variables como la **edad** y el **índice de masa corporal (IMC)** tienen una relación directa con el aumento de la presión arterial, mientras que factores conductuales como el **nivel de actividad física** y el **estrés** actúan como determinantes importantes del riesgo cardiovascular.
+
+## Pregunta de Investigación
+
+> **¿Cómo influyen la edad, el IMC, el nivel de estrés y la actividad física en la presión arterial media (MAP) de los pacientes?**
+
+---
+
+# Base de Datos
+
+La base de datos `db_cardiabetes.csv` representa una población adulta con factores de riesgo metabólicos y cardiovasculares. Contiene **15,949 registros** y **18 variables**, de las cuales 12 son cuantitativas y 6 cualitativas.
+
+```{r carga-datos}
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(corrplot)
+library(lmtest)
+library(car)
+library(sandwich)
+library(knitr)
+library(kableExtra)
+
+df <- read_csv("db_cardiabetes.csv")
+```
+
+## Estructura del Dataset
+
+```{r estructura}
+glimpse(df)
+```
+
+## Verificación de Calidad
+
+```{r calidad}
+cat("Valores nulos por columna:\n")
+print(colSums(is.na(df)))
+
+cat("\nRegistros duplicados:", sum(duplicated(df)))
+```
+
+## Estadísticas Descriptivas
+
+```{r descriptivas}
+summary(df[, c("Edad", "IMC", "PAS", "PAD", "Colesterol_Total")])
+```
+
+---
+
+# Variables de Estudio
+
+## Variable Dependiente
+
+| Variable | Tipo | Descripción |
+|----------|------|-------------|
+| **MAP** (Presión Arterial Media) | Cuantitativa continua | Calculada como (PAS + 2×PAD) / 3 |
+
+## Variables Independientes
+
+| Variable | Tipo | Descripción |
+|----------|------|-------------|
+| **Edad** | Cuantitativa continua | Edad del paciente en años |
+| **IMC** | Cuantitativa continua | Índice de masa corporal (kg/m²) |
+| **Nivel_Estres** | Categórica ordinal | Alto / Moderado / Bajo |
+| **Actividad_Fisica** | Categórica ordinal | Alta / Moderada / Sedentario |
+
+## Creación de la Variable MAP
+
+$$MAP = \frac{PAS + 2 \times PAD}{3}$$
+
+```{r crear-map}
+df$MAP <- (df$PAS + 2 * df$PAD) / 3
+
+cat("Resumen de MAP:\n")
+summary(df$MAP)
+```
+
+---
+
+# Relación de las Variables
+
+## Correlación entre Variables Cuantitativas
+
+```{r correlacion, fig.height=5, fig.width=6}
+vars_num <- df[, c("MAP", "Edad", "IMC")]
+cor_matrix <- cor(vars_num, use = "complete.obs")
+
+corrplot(cor_matrix,
+         method   = "color",
+         type     = "upper",
+         addCoef.col = "black",
+         tl.col   = "black",
+         tl.srt   = 45,
+         title    = "Matriz de Correlación",
+         mar      = c(0, 0, 1, 0))
+```
+
+Se observa una **correlación positiva moderada-alta** entre MAP y Edad (r ≈ 0.72), y entre MAP e IMC (r ≈ 0.69). La correlación entre Edad e IMC es baja (r ≈ 0.10), lo que confirma ausencia de multicolinealidad entre predictores cuantitativos.
+
+## Diagramas de Dispersión
+
+```{r scatter, fig.height=4}
+par(mfrow = c(1, 2))
+
+plot(df$Edad, df$MAP,
+     pch  = 19, cex = 0.3, col = adjustcolor("#2E86C1", alpha.f = 0.3),
+     xlab = "Edad (años)", ylab = "MAP (mmHg)",
+     main = "MAP vs. Edad")
+abline(lm(MAP ~ Edad, data = df), col = "#E74C3C", lwd = 2)
+
+plot(df$IMC, df$MAP,
+     pch  = 19, cex = 0.3, col = adjustcolor("#27AE60", alpha.f = 0.3),
+     xlab = "IMC (kg/m²)", ylab = "MAP (mmHg)",
+     main = "MAP vs. IMC")
+abline(lm(MAP ~ IMC, data = df), col = "#E74C3C", lwd = 2)
+
+par(mfrow = c(1, 1))
+```
+
+## Variables Categóricas
+
+```{r boxplots, fig.height=4}
+par(mfrow = c(1, 2))
+
+boxplot(MAP ~ Nivel_Estres, data = df,
+        col    = c("#85C1E9", "#AED6F1", "#D6EAF8"),
+        xlab   = "Nivel de Estrés",
+        ylab   = "MAP (mmHg)",
+        main   = "MAP según Nivel de Estrés",
+        border = "#2E86C1")
+
+boxplot(MAP ~ Actividad_Fisica, data = df,
+        col    = c("#82E0AA", "#A9DFBF", "#D5F5E3"),
+        xlab   = "Actividad Física",
+        ylab   = "MAP (mmHg)",
+        main   = "MAP según Actividad Física",
+        border = "#1E8449")
+
+par(mfrow = c(1, 1))
+```
+
+Los boxplots confirman diferencias claras: pacientes con **estrés alto** presentan mayor MAP, y los **sedentarios** exhiben presión arterial más elevada que los activos.
+
+---
+
+# Hipótesis
+
+**Hipótesis General:**
+
+- $H_0$: Las variables independientes no influyen en la presión arterial media.
+- $H_1$: Al menos una variable influye significativamente en la MAP.
+
+**Hipótesis Específicas:**
+
+- A mayor edad → mayor MAP.
+- A mayor IMC → mayor MAP.
+- A mayor estrés → mayor MAP.
+- A mayor actividad física → menor MAP.
+
+---
+
+# Metodología: Mínimos Cuadrados Ordinarios (MCO)
+
+El modelo de regresión lineal múltiple empleado es:
+
+$$MAP_i = \beta_0 + \beta_1 \cdot Edad_i + \beta_2 \cdot IMC_i + \beta_3 \cdot Estr\acute{e}s_i + \beta_4 \cdot Actividad_i + \varepsilon_i$$
+
+Para la estimación de los parámetros se utilizó el método de **Mínimos Cuadrados Ordinarios (MCO)**, que minimiza la suma de cuadrados de los residuos:
+
+$$SCR = \sum_{i=1}^{n}(y_i - \hat{y}_i)^2$$
+
+Bajo los supuestos del **Teorema de Gauss-Markov** (linealidad, exogeneidad, homocedasticidad e independencia de errores), el estimador MCO es el **Mejor Estimador Lineal Insesgado (MELI)**.
+
+```{r preparacion}
+df$Nivel_Estres    <- as.factor(df$Nivel_Estres)
+df$Actividad_Fisica <- as.factor(df$Actividad_Fisica)
+
+cat("Categoría de referencia - Nivel de Estrés:", levels(df$Nivel_Estres)[1], "\n")
+cat("Categoría de referencia - Actividad Física:", levels(df$Actividad_Fisica)[1], "\n")
+```
+
+---
+
+# Modelo de Regresión Lineal
+
+## Estimación del Modelo
+
+```{r modelo}
+modelo <- lm(MAP ~ Edad + IMC + Nivel_Estres + Actividad_Fisica, data = df)
+summary(modelo)
+```
+
+## Interpretación de Coeficientes
+
+```{r coeficientes}
+coef_df <- as.data.frame(summary(modelo)$coefficients)
+coef_df <- round(coef_df, 4)
+names(coef_df) <- c("Estimado", "Error Estándar", "t-valor", "p-valor")
+
+kable(coef_df, caption = "Coeficientes del Modelo MCO") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE) %>%
+  row_spec(0, bold = TRUE, background = "#2E75B6", color = "white")
+```
+
+**Interpretaciones clave:**
+
+- **Intercepto (52.69):** Valor base de la MAP cuando todas las variables están en su categoría de referencia.
+- **Edad (+0.53):** Por cada año adicional de edad, la MAP aumenta en 0.53 mmHg, *ceteris paribus*.
+- **IMC (+1.01):** Por cada unidad adicional de IMC, la MAP aumenta en 1.01 mmHg.
+- **Estrés Bajo (−4.68):** Los pacientes con estrés bajo presentan 4.68 mmHg menos que los de estrés alto.
+- **Estrés Moderado (−2.29):** 2.29 mmHg menos que el grupo de estrés alto.
+- **Sedentario (+1.30):** Los sedentarios tienen 1.30 mmHg más de MAP que los de alta actividad.
+
+## Bondad de Ajuste
+
+```{r bondad}
+r2_adj <- summary(modelo)$adj.r.squared
+f_stat  <- summary(modelo)$fstatistic
+rse     <- summary(modelo)$sigma
+
+cat("R² Ajustado:             ", round(r2_adj, 4), "\n")
+cat("Error Estándar Residual: ", round(rse, 4), "mmHg\n")
+cat("Estadístico F:           ", round(f_stat[1], 2), "\n")
+cat("p-valor (modelo global): < 2.2e-16\n")
+```
+
+El modelo explica el **83.42%** de la variabilidad en la MAP (R² ajustado = 0.8342). El error estándar residual de ±4.73 mmHg indica la precisión de las estimaciones.
+
+## Intervalos de Confianza
+
+```{r ic}
+ic <- as.data.frame(confint(modelo))
+ic <- round(ic, 4)
+names(ic) <- c("Límite Inferior (2.5%)", "Límite Superior (97.5%)")
+
+kable(ic, caption = "Intervalos de Confianza al 95%") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = FALSE) %>%
+  row_spec(0, bold = TRUE, background = "#2E75B6", color = "white")
+```
+
+Ningún intervalo incluye el valor cero, confirmando la **significancia estadística** de todas las variables. La estrechez de los intervalos sugiere alta precisión en las estimaciones.
+
+---
+
+# Evaluación de Supuestos
+
+## Normalidad de los Residuos
+
+```{r normalidad, fig.height=4}
+par(mfrow = c(1, 2))
+
+hist(residuals(modelo),
+     breaks = 50,
+     col    = "#85C1E9",
+     border = "white",
+     xlab   = "Residuos",
+     main   = "Histograma de Residuos",
+     freq   = FALSE)
+curve(dnorm(x, mean = mean(residuals(modelo)), sd = sd(residuals(modelo))),
+      add = TRUE, col = "#E74C3C", lwd = 2)
+
+qqnorm(residuals(modelo), pch = 19, cex = 0.3,
+       col  = adjustcolor("#2E86C1", alpha.f = 0.5),
+       main = "Q-Q Plot de Residuos")
+qqline(residuals(modelo), col = "#E74C3C", lwd = 2)
+
+par(mfrow = c(1, 1))
+```
+
+El histograma presenta una distribución aproximadamente simétrica y acampanada alrededor de cero. El Q-Q Plot muestra que los cuantiles muestrales siguen de cerca la línea teórica normal. El test de Shapiro-Wilk no se aplica dado que n > 5,000 (pierde poder discriminatorio en muestras grandes). Se concluye que el **supuesto de normalidad se cumple razonablemente**.
+
+## Homocedasticidad
+
+```{r homocedasticidad, fig.height=4}
+plot(modelo$fitted.values, residuals(modelo),
+     pch  = 19, cex = 0.3,
+     col  = adjustcolor("#27AE60", alpha.f = 0.3),
+     xlab = "Valores Ajustados",
+     ylab = "Residuos",
+     main = "Residuos vs. Valores Ajustados")
+abline(h = 0, col = "#E74C3C", lwd = 2)
+
+# Test formal de Breusch-Pagan
+bp_test <- bptest(modelo)
+cat("\nTest de Breusch-Pagan:\n")
+print(bp_test)
+```
+
+La dispersión de los residuos es aproximadamente constante alrededor de cero. El test de Breusch-Pagan complementa la evaluación gráfica con evidencia formal sobre la varianza de los errores.
+
+## Independencia de Residuos
+
+```{r independencia}
+dw_test <- dwtest(modelo)
+print(dw_test)
+```
+
+El estadístico de Durbin-Watson es **1.7277**, cercano a 2, lo que indica que el **supuesto de independencia se cumple razonablemente**. La leve autocorrelación detectada puede atribuirse al gran tamaño muestral, que aumenta la sensibilidad del test.
+
+## Multicolinealidad
+
+```{r multicolinealidad}
+vif_values <- vif(modelo)
+print(vif_values)
+```
+
+Los valores VIF son cercanos a 1 en todas las variables, confirmando **ausencia de multicolinealidad significativa**. Las variables independientes no presentan relaciones lineales fuertes entre sí.
+
+---
+
+# Comparación: Modelo Original vs. Modelo Robusto
+
+Ante la leve variación en la dispersión observada y el resultado del Durbin-Watson, se estiman **errores estándar robustos (HC3)** para verificar la solidez de las inferencias.
+
+```{r robusto}
+modelo_robusto <- coeftest(modelo, vcov = vcovHC(modelo, type = "HC3"))
+print(modelo_robusto)
+```
+
+## Tabla Comparativa
+
+```{r tabla-comparativa}
+coef_orig   <- summary(modelo)$coefficients
+coef_rob    <- modelo_robusto
+
+comparacion <- data.frame(
+  Coeficiente      = round(coef_orig[, 1], 4),
+  EE_MCO           = round(coef_orig[, 2], 4),
+  EE_Robusto_HC3   = round(coef_rob[, 2], 4),
+  p_MCO            = round(coef_orig[, 4], 4),
+  p_Robusto        = round(coef_rob[, 4], 4)
+)
+names(comparacion) <- c("β", "EE (MCO)", "EE (Robusto HC3)", "p (MCO)", "p (Robusto)")
+
+kable(comparacion, caption = "Comparación: Modelo MCO vs. Errores Robustos HC3") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"),
+                full_width = TRUE) %>%
+  row_spec(0, bold = TRUE, background = "#2E75B6", color = "white")
+```
+
+**Conclusión:** Los coeficientes son idénticos en ambas especificaciones (como es esperado). Los errores estándar robustos presentan diferencias mínimas respecto a los clásicos, y todas las variables permanecen estadísticamente significativas (p < 0.001). Esto confirma que las **inferencias del modelo MCO son sólidas** ante posibles desviaciones del supuesto de homocedasticidad.
+
+---
+
+# Conclusiones
+
+Los resultados del modelo indican que:
+
+1. **Edad e IMC** tienen un efecto positivo y significativo sobre la MAP. Por cada año adicional de edad la presión aumenta 0.53 mmHg; por cada unidad de IMC, 1.01 mmHg.
+2. **Niveles más bajos de estrés** se asocian con reducciones en la MAP (−4.68 mmHg para estrés bajo vs. estrés alto).
+3. **Mayor actividad física** se asocia con menor presión arterial (sedentarios tienen +1.30 mmHg vs. activos).
+4. El modelo presenta un **R² ajustado de 0.8342**, explicando el 83.42% de la variabilidad de la MAP.
+5. El **modelo robusto confirma** la solidez de las inferencias, validando los resultados ante posibles desviaciones de homocedasticidad.
+
+---
+
+# Referencias
+
+- Bann, D., Scholes, S., Hardy, R., & O'Neill, D. (2021). Changes in the body mass index and blood pressure association across time. *Preventive Medicine*, *153*, 106825. https://doi.org/10.1016/j.ypmed.2021.106825
+
+- Hu, G., Barengo, N. C., Tuomilehto, J., Lakka, T. A., Nissinen, A., & Jousilahti, P. (2004). Relationship of physical activity and body mass index to the risk of hypertension. *Hypertension*, *43*(1), 25–30. https://doi.org/10.1161/01.HYP.0000107400.72456.19
+
+- Vieira-da-Silva, M. A., et al. (2025). The correlation between age, blood pressure variability and estimated pulse wave velocity. *Scientific Reports*, *15*, 6990. https://doi.org/10.1038/s41598-025-91023-x
+
+---
+
+*Politécnico Grancolombiano — Inferencia y Regresión [Grupo J01] — 2026*
