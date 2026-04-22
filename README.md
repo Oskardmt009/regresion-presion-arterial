@@ -173,7 +173,7 @@ rmarkdown::render("analisis_cardiabetes.Rmd", output_format = "html_document")
 
 | Nombre | 
 |---|
-| Oscar Gamboa Valencia |
+| Oscar David Gamboa Valencia |
 | Álvaro Vásquez Quintero |
 | Edgar Orjuela Garzón |
 | Freddy Ruiz Marín |
